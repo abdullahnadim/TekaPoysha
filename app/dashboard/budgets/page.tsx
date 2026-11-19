@@ -42,11 +42,22 @@ export default function BudgetsPage() {
       const fetched: Transaction[] = [];
       snapshot.forEach(doc => {
         const data = doc.data();
-        // Firebase Timestamp fallback check
-        const dateStr = typeof data.date === 'string' ? data.date : data.date.toDate().toISOString();
-        
-        // Only keep expenses from the current YYYY-MM
-        if (dateStr.startsWith(currentMonthPrefix)) {
+
+// Defensive Date Parser (handles Timestamp, ISO string, plain object, or null)
+let dateStr = "";
+if (typeof data.date === "string") {
+  dateStr = data.date;
+} else if (data.date && typeof data.date.toDate === "function") {
+  dateStr = data.date.toDate().toISOString();
+} else if (data.date?.seconds) {
+  dateStr = new Date(data.date.seconds * 1000).toISOString();
+} else if (data.date) {
+  const parsed = new Date(data.date);
+  if (!isNaN(parsed.getTime())) dateStr = parsed.toISOString();
+}
+
+// Only keep expenses from the current YYYY-MM
+if (dateStr && dateStr.startsWith(currentMonthPrefix)) {
           fetched.push({ id: doc.id, ...data } as Transaction);
         }
       });

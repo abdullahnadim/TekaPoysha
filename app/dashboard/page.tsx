@@ -421,6 +421,7 @@ export default function Dashboard() {
                   <span className="bg-blue-100 text-blue-700 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest">Filtered</span>
                 )}
               </div>
+              
               <div className="flex items-center gap-2">
                 <button 
                   onClick={() => setIsFilterExpanded(!isFilterExpanded)} 
@@ -428,10 +429,12 @@ export default function Dashboard() {
                 >
                   <Filter className="w-4 h-4" />
                 </button>
-                {/* RESTORED: QUICK LINK TO CREDIT CARDS */}
-                <Link href="/dashboard/credit-cards" className="hidden sm:flex items-center gap-2 bg-orange-50 text-orange-600 px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-orange-100 hover:shadow-md transition-all shadow-sm">
-                  <CreditCard className="w-4 h-4" /> Cards
+                
+                {/* FIXED: Removed 'hidden sm:flex'. Now visible on mobile as a compact icon! */}
+                <Link href="/dashboard/credit-cards" className="flex items-center gap-2 bg-orange-50 text-orange-600 px-3 sm:px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-orange-100 hover:shadow-md transition-all shadow-sm">
+                  <CreditCard className="w-4 h-4" /> <span className="hidden sm:inline">Cards</span>
                 </Link>
+                
                 <Link href="/dashboard/add" className="hidden md:flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-blue-700 hover:shadow-md transition-all shadow-sm">
                   <Plus className="w-4 h-4" /> Add Record
                 </Link>

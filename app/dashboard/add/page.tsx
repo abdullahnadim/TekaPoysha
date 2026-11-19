@@ -5,11 +5,19 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthContext";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, serverTimestamp, query, where, onSnapshot, doc, updateDoc, increment } from "firebase/firestore";
+import { Sparkles } from "lucide-react";
 
 interface Wallet {
   id: string;
   name: string;
   isCreditCard?: boolean; // Flag to separate them visually in the UI
+}
+
+interface SmartRule {
+  id: string;
+  keyword: string;
+  category: string;
+  type: "expense" | "income";
 }
 
 export default function AddTransactionPage() {
@@ -19,6 +27,10 @@ export default function AddTransactionPage() {
   // Fetched Wallets & Cards
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
+
+  // Smart Rules States
+  const [smartRules, setSmartRules] = useState<SmartRule[]>([]);
+  const [autoMatchedRule, setAutoMatchedRule] = useState<SmartRule | null>(null);
 
   // Form States
   const [type, setType] = useState<"expense" | "income" | "transfer">("expense");
@@ -40,12 +52,13 @@ export default function AddTransactionPage() {
   const expenseCategories = ["Food & Dining", "Transportation", "Shopping", "Housing", "Bills & Utilities", "Entertainment", "Healthcare", "Personal Care", "Education", "Other"];
   const incomeCategories = ["Salary", "Business", "Freelance", "Gifts", "Investments", "Other"];
 
-  // Fetch Wallets AND Credit Cards
+  // Fetch Wallets, Credit Cards, AND Smart Rules
   useEffect(() => {
     if (!user) return;
 
     const qWallets = query(collection(db, "paymentMethods"), where("userId", "==", user.uid));
     const qCards = query(collection(db, "creditCards"), where("userId", "==", user.uid));
+    const qRules = query(collection(db, "smartRules"), where("userId", "==", user.uid));
 
     let fetchedWallets: Wallet[] = [];
     let fetchedCards: Wallet[] = [];
@@ -71,16 +84,48 @@ export default function AddTransactionPage() {
     });
 
     const unsubCards = onSnapshot(qCards, (snapshot) => {
-      // Map credit cards and flag them
       fetchedCards = snapshot.docs.map((doc) => ({ id: doc.id, name: doc.data().cardName, isCreditCard: true }));
       updateUnifiedList(fetchedWallets, fetchedCards);
+    });
+
+    const unsubRules = onSnapshot(qRules, (snapshot) => {
+      const rules = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as SmartRule));
+      setSmartRules(rules);
     });
 
     return () => {
       unsubWallets();
       unsubCards();
+      unsubRules();
     };
   }, [user]);
+
+  // Smart Rules Auto-Matcher Engine
+  useEffect(() => {
+    if (type === "transfer" || !description.trim() || smartRules.length === 0) {
+      setAutoMatchedRule(null);
+      return;
+    }
+
+    const lowerDesc = description.toLowerCase();
+    const match = smartRules.find((r) => lowerDesc.includes(r.keyword.toLowerCase()));
+
+    if (match) {
+      setCategory(match.category);
+      if (match.type === "income" || match.type === "expense") {
+        setType(match.type);
+      }
+      setAutoMatchedRule(match);
+    } else {
+      setAutoMatchedRule(null);
+    }
+  }, [description, smartRules, type]);
+
+  // Build active category list (ensuring custom rule categories appear in dropdown)
+  const baseCategories = type === "expense" ? expenseCategories : incomeCategories;
+  const activeCategories = category && !baseCategories.includes(category)
+    ? [category, ...baseCategories]
+    : baseCategories;
 
   // Handle Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -132,13 +177,11 @@ export default function AddTransactionPage() {
         const toWallet = wallets.find(w => w.name === toAccount);
 
         if (fromWallet?.isCreditCard) {
-          // Transferring FROM a CC means you are borrowing/using limit
           await updateDoc(doc(db, "creditCards", fromWallet.id), {
             currentBalance: increment(numAmount + numFee)
           });
         }
         if (toWallet?.isCreditCard) {
-          // Transferring TO a CC means you are paying off the bill
           await updateDoc(doc(db, "creditCards", toWallet.id), {
             currentBalance: increment(-numAmount)
           });
@@ -162,7 +205,6 @@ export default function AddTransactionPage() {
         // 2. Sync to Credit Card Balance
         const selectedWallet = wallets.find(w => w.name === account);
         if (selectedWallet?.isCreditCard) {
-          // Expenses increase what you owe, Income (refunds) decrease what you owe
           const balanceChange = type === "expense" ? numAmount : -numAmount;
           await updateDoc(doc(db, "creditCards", selectedWallet.id), {
             currentBalance: increment(balanceChange)
@@ -263,9 +305,27 @@ export default function AddTransactionPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Category</label>
-                      <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full bg-gray-50 border border-gray-100 rounded-2xl p-4 font-bold text-gray-700 outline-none focus:border-blue-500 transition-colors">
-                        {(type === "expense" ? expenseCategories : incomeCategories).map(c => <option key={c} value={c}>{c}</option>)}
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">Category</label>
+                        {autoMatchedRule && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full animate-in fade-in">
+                            <Sparkles className="w-2.5 h-2.5" /> Auto
+                          </span>
+                        )}
+                      </div>
+                      <select 
+                        value={category} 
+                        onChange={(e) => {
+                          setCategory(e.target.value);
+                          setAutoMatchedRule(null); // Clear badge if user manually overrides
+                        }} 
+                        className={`w-full rounded-2xl p-4 font-bold text-gray-700 outline-none transition-colors border ${
+                          autoMatchedRule 
+                            ? "bg-blue-50/40 border-blue-300 focus:border-blue-500" 
+                            : "bg-gray-50 border-gray-100 focus:border-blue-500"
+                        }`}
+                      >
+                        {activeCategories.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
                     </div>
                   </div>
